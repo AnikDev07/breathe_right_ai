@@ -24,6 +24,7 @@ import {
   type GeminiAdvicePayload,
 } from '../lib/apiClient';
 import {
+  assessWinterSmogConditions,
   formatTemperature,
   getAqiCategory,
   getDisplayAqi,
@@ -181,6 +182,7 @@ export function DashboardView({
   const category = getAqiCategory(displayAqi, scale);
   const pollutants = getPollutantBreakdown(airData);
   const advice = getPersonalizedAdvice(airData, profile);
+  const winterSmog = assessWinterSmogConditions(airData);
   const ageMeta = AGE_RANGE_META[profile.ageRange];
   const updatedTime = new Date(airData.updatedAt);
   const formattedUpdated = Number.isNaN(updatedTime.getTime())
@@ -382,6 +384,59 @@ export function DashboardView({
           </div>
         </div>
       </motion.section>
+
+      {/* Winter Smog & Atmospheric Trapping Watch */}
+      <section
+        aria-label="Winter smog and weather dispersion assessment"
+        className={`rounded-xl border p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${
+          winterSmog.level === 'high'
+            ? 'bg-amber-50/70 border-amber-300'
+            : winterSmog.level === 'moderate'
+              ? 'bg-sky-50/70 border-sky-200'
+              : 'bg-emerald-50/60 border-emerald-200'
+        }`}
+      >
+        <div className="space-y-1.5 max-w-3xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
+                winterSmog.level === 'high'
+                  ? 'bg-amber-800 text-white'
+                  : winterSmog.level === 'moderate'
+                    ? 'bg-sky-800 text-white'
+                    : 'bg-emerald-800 text-white'
+              }`}
+            >
+              {winterSmog.label}
+            </span>
+            <span className="text-xs text-slate-600 font-mono tabular-nums">
+              {winterSmog.drivers.slice(0, 3).join(' · ')}
+            </span>
+          </div>
+          <p className="text-sm font-medium text-slate-900">{winterSmog.summary}</p>
+          <p className="text-xs text-slate-700 leading-relaxed">
+            <strong className="text-slate-900">Best routine adjustment: </strong>
+            {winterSmog.actionTip}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('health')}
+            className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap min-h-[36px]"
+          >
+            Indoor Air Hacks
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('actions')}
+            className="px-3.5 py-2 text-xs font-semibold text-teal-900 bg-white hover:bg-teal-50 border border-teal-300 rounded-lg whitespace-nowrap min-h-[36px]"
+          >
+            Low-Emission Choices
+          </button>
+        </div>
+      </section>
 
       {/* Pollutant Readings Grid */}
       <section aria-label="Pollutant readings" className="space-y-3">

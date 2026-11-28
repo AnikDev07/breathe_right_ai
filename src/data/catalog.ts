@@ -92,48 +92,80 @@ export const REDUCTION_ACTIONS: ReductionActionDef[] = [
     title: 'Take bus, metro, or rail instead of a solo car ride',
     category: 'mobility',
     description: 'Shift one commute or campus trip to shared public transit.',
+    sustainableAlternative: 'Metro, electric bus, rail, or carpooling on busy corridors.',
+    directImpact: 'Cuts your household tailpipe footprint per trip and avoids breathing elevated in-cabin rush-hour fumes.',
     whyItMatters:
-      'Shared transit carries more passengers per vehicle-kilometer, helping lower tailpipe nitrogen oxides and brake/tire particles along busy roads.',
+      'Shared transit moves far more people per vehicle-kilometer, reducing road nitrogen oxides (NO₂) and brake/tire particles.',
   },
   {
     id: 'combine-errands',
     title: 'Combine two errands into one single trip',
     category: 'mobility',
     description: 'Group grocery, pharmacy, or pickup stops to avoid cold-start emissions.',
+    sustainableAlternative: 'Batch neighborhood stops into one warm-engine loop or walkable route.',
+    directImpact: 'Eliminates repeated cold-engine exhaust bursts that spike during chilly winter mornings.',
     whyItMatters:
-      'Cold engine starts produce higher exhaust pollutants during the first few minutes of driving.',
+      'Catalytic converters take minutes to warm up, so short separate winter drives release disproportionately high emissions.',
   },
   {
     id: 'zero-idling',
     title: 'Turn off the engine while waiting more than 30 seconds',
     category: 'mobility',
     description: 'Avoid idling outside schools, stations, or pickup zones.',
+    sustainableAlternative: 'Switch off the ignition and park a short walk away from crowded school gates.',
+    directImpact: 'Immediately prevents concentrated NO₂ and soot from pooling at child breathing height along sidewalks.',
     whyItMatters:
-      'Idling releases concentrated exhaust directly at breathing height near sidewalks and school entrances.',
+      'Idling exhaust lingers at curb level during calm winter inversions instead of dispersing.',
   },
   {
     id: 'clean-cooking-vent',
-    title: 'Use electric induction/kettle or run exhaust hood while cooking',
+    title: 'Cook with lids on, induction/kettle, and active exhaust',
     category: 'cooking',
-    description: 'Keep indoor cooking smoke low and avoid open charcoal/wood burning when calm winds trap smoke.',
+    description: 'Keep indoor cooking smoke low and avoid open charcoal/wood grilling when calm winds trap smoke.',
+    sustainableAlternative: 'Electric kettle, induction cooktop, pressure cooker, or gas/electric grill with fat trimmed.',
+    directImpact: 'Sharply reduces sudden indoor PM2.5 and NO₂ spikes inside kitchens and adjoining bedrooms.',
     whyItMatters:
-      'Solid fuels and unvented combustion raise indoor PM2.5 rapidly and add neighborhood smoke.',
+      'Solid fuels and unvented frying can push indoor particle counts higher than outdoor winter smog.',
+  },
+  {
+    id: 'seal-drafts-clean-zone',
+    title: 'Create a sealed bedroom clean-air zone & wet-dust floors',
+    category: 'indoor_air',
+    description: 'Stop winter smog infiltration while capturing settled particles without dry sweeping.',
+    sustainableAlternative: 'Door-sweep towels, weatherstripping, damp microfiber mopping, and HEPA or MERV-13 box-fan filtration.',
+    directImpact: 'Keeps indoor PM2.5 noticeably lower overnight without turning off essential winter heating.',
+    whyItMatters:
+      'Damp cleaning traps soot and dust instead of tossing it back into family breathing zones.',
+  },
+  {
+    id: 'skip-solid-fuel-heating',
+    title: 'Keep home heating smoke-free (no indoor wood, coal, or incense)',
+    category: 'indoor_air',
+    description: 'Avoid burning wood, charcoal, candles, or incense indoors during high-smog evenings.',
+    sustainableAlternative: 'Electric heat, warm layered clothing, draft-sealing, and flameless LED lighting.',
+    directImpact: 'Prevents trapped ultrafine soot indoors while maintaining safe, healthy room warmth.',
+    whyItMatters:
+      'Combustion indoors quickly overwhelms natural ventilation on cold, stagnant winter nights.',
   },
   {
     id: 'save-electricity',
-    title: 'Switch off unused cooling/heating and shift heavy appliances off-peak',
+    title: 'Switch off standby loads & zone heat unoccupied rooms safely',
     category: 'energy',
-    description: 'Trim wasted standby electricity while keeping living spaces comfortable and safe.',
+    description: 'Trim wasted electricity while keeping occupied rooms safely warm.',
+    sustainableAlternative: 'Insulate window frames, close blinds at dusk, and run heavy appliances off-peak.',
+    directImpact: 'Lowers energy waste and utility demand while keeping bedrooms at safe winter temperatures (19–21°C).',
     whyItMatters:
-      'Lowering unnecessary electricity demand reduces peak fossil-fuel power generation.',
+      'Reducing peak electricity waste eases reliance on fossil-fuel power plants without risking cold stress.',
   },
   {
     id: 'community-clean-air',
-    title: 'Support local green corridors or report illegal waste burning',
+    title: 'Organize car-free school walks or report open waste burning',
     category: 'community',
-    description: 'Share clean-air practices with classmates, neighbors, or local civic channels.',
+    description: 'Share clean-air practices with neighbors, schools, or local civic channels.',
+    sustainableAlternative: 'Walking school buses on low-AQI mornings and neighborhood leaf/organic composting.',
+    directImpact: 'Targets sudden local smoke plumes from trash or leaf burning that hit nearby homes hardest.',
     whyItMatters:
-      'Open waste and leaf burning are major avoidable spikes of toxic fine particles in urban neighborhoods.',
+      'Open waste burning is one of the most preventable sources of toxic fine particles during winter smog.',
   },
 ];
 
@@ -193,9 +225,31 @@ export const HEALTH_GUIDANCE_SECTIONS = {
     ],
   },
   indoorCare: [
-    'Keep windows closed during rush-hour traffic spikes or smoky evenings; ventilate briefly when the hourly forecast shows cleaner air and light breeze.',
+    'Keep windows closed during rush-hour traffic spikes or smoky winter evenings; ventilate briefly when the hourly forecast shows cleaner air and light breeze.',
     'Run a true HEPA portable air purifier (sized for your room, without ozone-generating ionizers) in bedrooms.',
     'Avoid indoor incense, candles, tobacco smoke, or unvented combustion heaters when air quality is already strained.',
+  ],
+  indoorHacks: [
+    {
+      title: 'Damp Mop & Microfiber Wipe Instead of Dry Sweeping',
+      hack: 'Use a damp mop or wet microfiber cloth on floors, window sills, and ceiling fans rather than a dry broom or feather duster.',
+      directImpact: 'Captures settled PM2.5 and winter soot immediately instead of kicking fine dust back into breathing height.',
+    },
+    {
+      title: 'DIY Box-Fan + MERV-13 Filter Backup Zone',
+      hack: 'If commercial HEPA purifiers are out of budget, tape a pleated MERV-13 furnace filter snugly onto the intake side of a UL-listed box fan in one closed bedroom.',
+      directImpact: 'Creates an affordable low-particle sanctuary room during severe smog episodes while consuming minimal electricity.',
+    },
+    {
+      title: 'Seal Winter Window Drafts While Keeping Safe Warmth',
+      hack: 'Tuck rolled towels, silicone strips, or draft stoppers under exterior doors and leaky window frames during smog peaks.',
+      directImpact: 'Slows outdoor haze infiltration and retains indoor heat so families stay safely warm without extra fuel burning.',
+    },
+    {
+      title: 'Lid-On Simmering & Post-Cook Purge',
+      hack: 'Keep pot lids on, use electric kettles or induction when possible, and run the range hood 10 minutes past cooking.',
+      directImpact: 'Traps cooking moisture and cuts kitchen fine-particle bursts that otherwise linger for hours in sealed winter homes.',
+    },
   ],
   sources: [
     {

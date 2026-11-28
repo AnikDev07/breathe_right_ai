@@ -175,8 +175,10 @@ export interface PlanItem {
 export interface ReductionActionDef {
   id: string;
   title: string;
-  category: 'mobility' | 'energy' | 'cooking' | 'community';
+  category: 'mobility' | 'energy' | 'cooking' | 'indoor_air' | 'community';
   description: string;
+  sustainableAlternative: string;
+  directImpact: string;
   whyItMatters: string;
 }
 

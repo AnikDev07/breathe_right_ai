@@ -78,6 +78,7 @@ export async function fetchAiAdvice(
 export interface AskAiResult {
   onTopic: boolean;
   answer: string;
+  directImpact?: string;
   practicalSteps: string[];
   suggestedFollowUps: string[];
 }

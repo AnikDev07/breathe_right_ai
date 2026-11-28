@@ -10,9 +10,9 @@ interface AirAiAssistantCardProps {
 }
 
 const STARTER_PROMPTS = [
-  'Is it safe to exercise outdoors right now?',
-  'Should I open windows or run a purifier today?',
-  'What mask or commute option fits today’s pollutants?',
+  'How can my family cut winter smog exposure today?',
+  'What low-cost indoor air quality hacks fit today’s conditions?',
+  'Which sustainable commute or routine swap has the biggest impact?',
 ];
 
 export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCardProps) {
@@ -26,7 +26,7 @@ export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCa
   const submitQuestion = async (rawQuestion: string) => {
     const trimmed = rawQuestion.trim();
     if (trimmed.length < 2) {
-      setError('Please enter a question about air quality, masks, indoor air, or daily activities.');
+      setError('Please enter a question about winter smog, indoor air hacks, low-emission routines, or daily planning.');
       return;
     }
 
@@ -68,7 +68,7 @@ export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCa
             <span>Ask BreatheRight.ai</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Topic-focused AI guidance for air quality, pollutants, masks, indoor air, and planning around {airData?.location.name || profile.homeLocation.name}.
+            Tailored guidance for winter smog, low-emission daily routines, indoor air hacks, sustainable alternatives, and direct impact around {airData?.location.name || profile.homeLocation.name}.
           </p>
         </div>
         <span className="text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md px-2.5 py-1 whitespace-nowrap">
@@ -94,7 +94,7 @@ export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCa
       <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
         <div className="flex-1">
           <label htmlFor="ai-topic-question" className="sr-only">
-            Ask a question about local air quality, respiratory care, or daily planning
+            Ask a question about winter smog, indoor air quality hacks, sustainable alternatives, or daily planning
           </label>
           <input
             id="ai-topic-question"
@@ -102,7 +102,7 @@ export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCa
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             maxLength={500}
-            placeholder="Ask about AQI, PM2.5, masks, ventilation, workouts, or commutes..."
+            placeholder="Ask about winter smog, indoor air hacks, low-emission swaps, or routines..."
             className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
           />
         </div>
@@ -125,6 +125,7 @@ export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCa
       {result && (
         <div
           data-testid="ai-topic-response"
+          aria-live="polite"
           className={`rounded-xl p-4 border space-y-3 ${
             result.onTopic
               ? 'bg-[#f6f9f8] border-teal-200'
@@ -152,6 +153,13 @@ export function AirAiAssistantCard({ airData, profile, plans }: AirAiAssistantCa
           </div>
 
           <p className="text-sm text-slate-800 leading-relaxed">{result.answer}</p>
+
+          {result.onTopic && result.directImpact && (
+            <div className="rounded-lg bg-white border border-teal-200/80 px-3.5 py-2.5 text-xs text-slate-700">
+              <span className="font-semibold text-teal-900">Direct impact of these choices: </span>
+              <span>{result.directImpact}</span>
+            </div>
+          )}
 
           {result.practicalSteps.length > 0 && (
             <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-5">

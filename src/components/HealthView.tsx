@@ -57,6 +57,7 @@ export function HealthView({ profile }: HealthViewProps) {
                 <button
                   key={group.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedGroup(group.id)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                     active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
@@ -169,6 +170,37 @@ export function HealthView({ profile }: HealthViewProps) {
           </div>
         </section>
       </div>
+
+      {/* Practical Low-Cost Indoor Air Quality Hacks */}
+      <section
+        aria-label="Practical indoor air quality hacks"
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+      >
+        <div className="border-b border-slate-100 pb-3">
+          <h2 className="text-base font-bold text-slate-900">
+            Practical Indoor Air Quality Hacks for Winter Smog Days
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Affordable, everyday home adjustments that lower particle infiltration and indoor soot without sacrificing safe warmth.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {HEALTH_GUIDANCE_SECTIONS.indoorHacks.map((item) => (
+            <article
+              key={item.title}
+              className="rounded-xl border border-slate-200 bg-[#f6f9f8] p-4 space-y-2"
+            >
+              <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
+              <p className="text-xs text-slate-700 leading-relaxed">{item.hack}</p>
+              <p className="text-xs text-teal-900 bg-white border border-teal-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                <strong>Direct impact: </strong>
+                {item.directImpact}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

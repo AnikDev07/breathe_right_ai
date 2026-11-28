@@ -1,6 +1,6 @@
 import { Award, CheckCircle2, Flame, Leaf } from 'lucide-react';
 import { REDUCTION_ACTIONS } from '../data/catalog';
-import { calculateActionStats } from '../utils/airQuality';
+import { calculateActionStats, calculateImpactBreakdown } from '../utils/airQuality';
 import type { ReductionActionDef, ReductionActionLog } from '../types/air';
 
 interface ActionsViewProps {
@@ -12,11 +12,13 @@ const CATEGORY_LABELS: Record<ReductionActionDef['category'], string> = {
   mobility: 'Low-emission mobility',
   energy: 'Home energy',
   cooking: 'Cleaner cooking',
+  indoor_air: 'Indoor air hacks',
   community: 'Community habits',
 };
 
 export function ActionsView({ actionLogs, onLogAction }: ActionsViewProps) {
   const stats = calculateActionStats(actionLogs);
+  const impactBreakdown = calculateImpactBreakdown(actionLogs);
   const todayKey = new Date().toISOString().slice(0, 10);
   const loggedTodaySet = new Set(
     actionLogs.filter((l) => l.dateKey === todayKey).map((l) => l.actionId)
@@ -26,14 +28,14 @@ export function ActionsView({ actionLogs, onLogAction }: ActionsViewProps) {
   return (
     <div className="space-y-6">
       {/* Clear separation banner + Progress summary */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+      <section aria-label="Pollution-reduction progress" className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <h1 className="font-display text-2xl font-bold text-slate-900">
-              Practical Pollution-Reduction Actions
+              Sustainable Alternatives & Direct Impact
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Personal protection steps keep you safe today; the everyday choices below help reduce emissions over time across neighborhoods and cities. Every small habit adds up—no single choice needs to be perfect, and individual actions do not instantly lower today’s local AQI reading.
+              Personal protection steps keep your household safer today; the sustainable alternatives below explain the direct household exposure and community emission impact of your everyday choices. Every small habit adds up—individual choices do not instantly drop citywide AQI on their own.
             </p>
           </div>
           <div className="text-right font-mono tabular-nums">
@@ -78,10 +80,33 @@ export function ActionsView({ actionLogs, onLogAction }: ActionsViewProps) {
             <p className="text-xs text-slate-500 mt-1">Saved to your private account history</p>
           </div>
         </div>
+
+        {/* Direct Impact Breakdown by Category */}
+        <div className="pt-3 border-t border-slate-100 space-y-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Your Direct Impact by Focus Area
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {impactBreakdown.map((item) => (
+              <div
+                key={item.category}
+                className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">{item.label}</span>
+                  <span className="font-mono tabular-nums text-xs font-bold text-teal-800">
+                    {item.count}×
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-snug">{item.directImpactSummary}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* Action Cards Grid */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <section aria-label="Sustainable routines and actions" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {REDUCTION_ACTIONS.map((action) => {
           const doneToday = loggedTodaySet.has(action.id);
           return (
@@ -89,7 +114,7 @@ export function ActionsView({ actionLogs, onLogAction }: ActionsViewProps) {
               key={action.id}
               className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4"
             >
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <p className="text-xs font-semibold text-teal-800">
                   {CATEGORY_LABELS[action.category]}
                 </p>
@@ -97,7 +122,19 @@ export function ActionsView({ actionLogs, onLogAction }: ActionsViewProps) {
                   {action.title}
                 </h2>
                 <p className="text-xs text-slate-600 leading-relaxed">{action.description}</p>
-                <p className="text-xs text-slate-500 leading-relaxed pt-1 border-t border-slate-100">
+
+                <div className="rounded-lg bg-[#f6f9f8] border border-slate-200 p-3 space-y-1.5 text-xs">
+                  <p className="text-slate-700 leading-relaxed">
+                    <strong className="text-slate-900">Sustainable swap: </strong>
+                    {action.sustainableAlternative}
+                  </p>
+                  <p className="text-teal-900 leading-relaxed">
+                    <strong>Direct impact: </strong>
+                    {action.directImpact}
+                  </p>
+                </div>
+
+                <p className="text-[11px] text-slate-500 leading-relaxed pt-1 border-t border-slate-100">
                   {action.whyItMatters}
                 </p>
               </div>
@@ -112,7 +149,7 @@ export function ActionsView({ actionLogs, onLogAction }: ActionsViewProps) {
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                <span>{doneToday ? 'Logged Today (+1 Again)' : 'Log This Action Today'}</span>
+                <span>{doneToday ? 'Logged Today (+1 Again)' : 'Log This Choice Today'}</span>
               </button>
             </article>
           );

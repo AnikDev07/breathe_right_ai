@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createFallbackAirQuality, createFallbackAirQualityHistory, PRESET_CITIES } from './src/data/catalog.ts';
-import { aggregateHourlyToDailyHistory, buildDetectedCityLocation } from './src/utils/airQuality.ts';
+import { aggregateHourlyToDailyHistory, assessWinterSmogConditions, buildDetectedCityLocation } from './src/utils/airQuality.ts';
 import type { AirQualityData, AirQualityHistoryData, CityLocation, PlanItem, ReductionActionLog, UserProfile } from './src/types/air.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -136,6 +136,40 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
 
 const aqiCache = new Map<string, { data: AirQualityData; expiresAt: number }>();
 const historyCache = new Map<string, { data: AirQualityHistoryData; expiresAt: number }>();
+const aiResponseCache = new Map<string, { payload: unknown; expiresAt: number }>();
+const aiRateLimitWindow = new Map<string, { count: number; resetAt: number }>();
+
+function checkAiRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = aiRateLimitWindow.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    aiRateLimitWindow.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= 20) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function getCachedAiResponse<T>(key: string): T | null {
+  const entry = aiResponseCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    aiResponseCache.delete(key);
+    return null;
+  }
+  return entry.payload as T;
+}
+
+function setCachedAiResponse(key: string, payload: unknown): void {
+  if (aiResponseCache.size >= 100) {
+    const firstKey = aiResponseCache.keys().next().value;
+    if (firstKey) aiResponseCache.delete(firstKey);
+  }
+  aiResponseCache.set(key, { payload, expiresAt: Date.now() + 5 * 60_000 });
+}
 
 async function fetchJsonWithTimeout(url: string, timeoutMs = 6000): Promise<unknown> {
   const controller = new AbortController();
@@ -387,8 +421,21 @@ async function startServer(): Promise<void> {
       plans?: PlanItem[];
     };
 
+    if (!checkAiRateLimit(req.ip || 'unknown')) {
+      res.status(429).json({ error: 'Too many AI requests right now. Please wait a minute before trying again.' });
+      return;
+    }
+
     if (!airData?.location || !airData?.current || !profile?.ageRange) {
       res.status(400).json({ error: 'Valid air quality data and user profile are required.' });
+      return;
+    }
+
+    const winterSmog = assessWinterSmogConditions(airData);
+    const cacheKey = `advice:${airData.location.id}:${Math.round(airData.current.usAqi)}:${profile.ageRange}:${profile.guardianMode}:${profile.sensitivities.join(',')}:${(plans || []).length}`;
+    const cached = getCachedAiResponse<{ advice: unknown; model: string }>(cacheKey);
+    if (cached) {
+      res.json(cached);
       return;
     }
 
@@ -408,6 +455,7 @@ async function startServer(): Promise<void> {
         isSampleData: airData.isDemoFallback,
         updatedAt: airData.updatedAt,
         current: airData.current,
+        winterSmogAssessment: winterSmog,
         nextHours: airData.hourly.slice(0, 8).map((h) => ({
           time: h.time,
           usAqi: h.usAqi,
@@ -433,15 +481,15 @@ async function startServer(): Promise<void> {
         contents: `Generate calm, concise, practical daily air-quality guidance grounded strictly in this JSON context:\n${JSON.stringify(promptContext)}`,
         config: {
           systemInstruction:
-            'You are the personalized air-quality advisor for BreatheRight.ai. Rules: (1) Only reference numbers present in the supplied JSON; never invent AQI readings. (2) Keep advice non-diagnostic and calm; advise seeking professional medical care for serious symptoms. (3) Tailor to ageRange, guardianMode (if caring for children), and sensitivities without using gender as a proxy. (4) Never advise reducing indoor heating to unsafe cold temperatures. (5) Keep personal protection distinct from emission-reduction claims.',
+            'You are the personalized air-quality advisor for BreatheRight.ai helping families and communities navigate winter smog and urban air pollution. Rules: (1) Only reference numbers present in the supplied JSON; never invent AQI readings. (2) Suggest low-emission routines, practical indoor air quality hacks, and sustainable alternatives tailored to location, weather dispersion (winterSmogAssessment), ageRange, guardianMode, and sensitivities—without using gender as a proxy. (3) Explain the direct impact of each suggested choice clearly without fabricating exact grams or AQI drops. (4) Keep health guidance calm and non-diagnostic; advise seeking professional medical care for serious symptoms. (5) Never advise reducing indoor heating to unsafe cold temperatures.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
               headline: { type: Type.STRING, description: 'Short 1-sentence personalized summary.' },
-              commuteAndOutdoors: { type: Type.STRING, description: 'Practical advice for trips, timing, or outdoor play/exercise.' },
-              indoorAndCooking: { type: Type.STRING, description: 'Practical advice for ventilation, filtration, cooking, or safe heating.' },
-              protectionNote: { type: Type.STRING, description: 'Calm precaution or mask/respirator nuance if warranted.' },
+              commuteAndOutdoors: { type: Type.STRING, description: 'Low-emission travel/timing routine and direct exposure impact.' },
+              indoorAndCooking: { type: Type.STRING, description: 'Practical indoor air quality hacks, ventilation, clean cooking, or safe warmth.' },
+              protectionNote: { type: Type.STRING, description: 'Calm health precaution or respirator note and direct benefit.' },
             },
             required: ['headline', 'commuteAndOutdoors', 'indoorAndCooking', 'protectionNote'],
           },
@@ -449,7 +497,9 @@ async function startServer(): Promise<void> {
       });
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
-      res.json({ advice: parsed, model: 'gemini-4-hydrogen' });
+      const payload = { advice: parsed, model: 'gemini-4-hydrogen' };
+      setCachedAiResponse(cacheKey, payload);
+      res.json(payload);
     } catch (err) {
       const msg = formatAiErrorMessage(err, 'Failed to generate AI briefing');
       res.status(502).json({ error: `Gemini AI briefing error: ${msg}` });
@@ -473,9 +523,22 @@ async function startServer(): Promise<void> {
       plans?: PlanItem[];
     };
 
+    if (!checkAiRateLimit(req.ip || 'unknown')) {
+      res.status(429).json({ error: 'Too many AI questions right now. Please wait a minute before trying again.' });
+      return;
+    }
+
     const cleanQuestion = typeof question === 'string' ? question.trim() : '';
     if (cleanQuestion.length < 2 || cleanQuestion.length > 500) {
       res.status(400).json({ error: 'Please enter a question between 2 and 500 characters.' });
+      return;
+    }
+
+    const winterSmog = airData?.current ? assessWinterSmogConditions(airData) : null;
+    const cacheKey = `ask:${cleanQuestion.toLowerCase()}:${airData?.location?.id || 'none'}:${Math.round(airData?.current?.usAqi || 0)}:${profile?.ageRange || 'adult'}:${(plans || []).length}`;
+    const cached = getCachedAiResponse<{ result: unknown; model: string }>(cacheKey);
+    if (cached) {
+      res.json(cached);
       return;
     }
 
@@ -494,6 +557,7 @@ async function startServer(): Promise<void> {
         country: airData?.location?.country || '',
         isSampleData: airData?.isDemoFallback ?? false,
         current: airData?.current || null,
+        winterSmogAssessment: winterSmog,
         nextHours: (airData?.hourly || []).slice(0, 8).map((h) => ({
           time: h.time,
           usAqi: h.usAqi,
@@ -519,37 +583,43 @@ async function startServer(): Promise<void> {
         contents: `User question: ${JSON.stringify(cleanQuestion)}\n\nLive & profile context JSON:\n${JSON.stringify(contextPayload)}`,
         config: {
           systemInstruction:
-            'You are the domain-locked AI assistant inside BreatheRight.ai. STRICT TOPIC GUARD: You may ONLY answer questions directly related to air quality (AQI, PM2.5, PM10, ozone, NO2, SO2, CO, smoke, dust, pollen), weather dispersion, respiratory/health precautions, masks/purifiers/ventilation/cooking/heating indoor air, planning daily trips or activities around pollution, or practical emissions-reduction habits. If the user asks about anything unrelated (e.g., coding, math homework, politics, entertainment, finance, general recipes unrelated to cooking smoke, etc.), you MUST set onTopic=false, set practicalSteps=[], politely decline in 1-2 sentences stating you only assist with air quality, respiratory protection, and air-safe daily planning, and provide 3 relevant suggestedFollowUps. For onTopic=true questions: (1) Only cite numbers present in the supplied JSON; never invent AQI values. (2) Tailor guidance to ageRange, guardianMode, and sensitivities without using gender as a proxy. (3) Keep health guidance calm and non-diagnostic; advise seeing a clinician for serious symptoms. (4) Never advise unsafe cold indoor temperatures.',
+            'You are the domain-locked AI assistant inside BreatheRight.ai helping families and communities navigate severe winter smog and urban air pollution. STRICT TOPIC GUARD: You may ONLY answer questions directly related to air quality (AQI, PM2.5, PM10, ozone, NO2, SO2, CO, winter smog, inversions, smoke, dust, pollen), low-emission daily routines, indoor air quality hacks, sustainable alternatives, masks/purifiers/ventilation/cooking/heating indoor air, or planning trips around pollution. If the user asks about anything unrelated (e.g., coding, math homework, politics, entertainment, finance, general recipes unrelated to cooking smoke), you MUST set onTopic=false, set directImpact="", set practicalSteps=[], politely decline in 1-2 sentences stating you only assist with air quality, winter smog, indoor air hacks, and low-emission daily planning, and provide 3 relevant suggestedFollowUps. For onTopic=true questions: (1) Only cite numbers present in the supplied JSON; never invent AQI values. (2) Recommend tailored low-emission routines, practical indoor air hacks, or sustainable alternatives fit for the user’s location, winterSmogAssessment, ageRange, guardianMode, and sensitivities (never use gender as a proxy). (3) Populate directImpact with 1-2 plain sentences explaining the direct personal exposure and/or neighborhood emission impact of taking these choices without inventing fake numeric reductions. (4) Keep health guidance calm and non-diagnostic; never advise unsafe cold indoor temperatures.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
               onTopic: {
                 type: Type.BOOLEAN,
-                description: 'True only if the question relates to air quality, respiratory protection, indoor/outdoor pollution, or air-safe daily planning.',
+                description: 'True only if the question relates to air quality, winter smog, indoor air hacks, respiratory protection, or low-emission daily planning.',
               },
               answer: {
                 type: Type.STRING,
                 description: 'Concise, calm response (2-4 sentences) or polite off-topic refusal.',
               },
+              directImpact: {
+                type: Type.STRING,
+                description: '1-2 sentences explaining the direct personal exposure and/or community emission impact of these choices (empty string if onTopic is false).',
+              },
               practicalSteps: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Up to 3 concrete, actionable steps if onTopic is true; empty array if false.',
+                description: 'Up to 3 concrete low-emission routine swaps, indoor air hacks, or sustainable alternatives if onTopic is true; empty array if false.',
               },
               suggestedFollowUps: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: '2-3 relevant air-quality or planner follow-up questions.',
+                description: '2-3 relevant winter smog, indoor hack, or sustainable routine follow-up questions.',
               },
             },
-            required: ['onTopic', 'answer', 'practicalSteps', 'suggestedFollowUps'],
+            required: ['onTopic', 'answer', 'directImpact', 'practicalSteps', 'suggestedFollowUps'],
           },
         },
       });
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
-      res.json({ result: parsed, model: 'gemini-4-hydrogen' });
+      const payload = { result: parsed, model: 'gemini-4-hydrogen' };
+      setCachedAiResponse(cacheKey, payload);
+      res.json(payload);
     } catch (err) {
       const msg = formatAiErrorMessage(err, 'Failed to answer question');
       res.status(502).json({ error: `Ask BreatheRight.ai error: ${msg}` });

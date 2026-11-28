@@ -813,3 +813,108 @@ export function computeHistoryTrend(
   };
 }
 
+export interface WinterSmogAssessment {
+  level: 'high' | 'moderate' | 'low';
+  label: string;
+  summary: string;
+  actionTip: string;
+  drivers: string[];
+}
+
+export function assessWinterSmogConditions(data: AirQualityData): WinterSmogAssessment {
+  const { tempC, windKmh, pm25, no2, usAqi, humidity } = data.current;
+  const isCool = tempC <= 18;
+  const isCalm = windKmh < 9;
+  const highParticles = pm25 >= 35 || usAqi >= 120;
+  const moderateParticles = pm25 >= 20 || usAqi >= 80 || no2 >= 35;
+
+  const drivers: string[] = [];
+  if (isCool) drivers.push(`Cool air (${Math.round(tempC)}°C) slows vertical mixing`);
+  if (isCalm) drivers.push(`Light wind (${Math.round(windKmh)} km/h) reduces dispersion`);
+  if (highParticles) drivers.push(`Elevated fine particles (PM2.5 ${pm25.toFixed(1)} µg/m³)`);
+  if (no2 >= 35) drivers.push(`Traffic NO₂ buildup (${no2.toFixed(1)} µg/m³)`);
+  if (humidity >= 72 && isCool) drivers.push(`Cool moisture (${Math.round(humidity)}% RH) can thicken haze`);
+
+  if ((isCool || isCalm) && highParticles) {
+    return {
+      level: 'high',
+      label: 'High Winter Smog & Trapping Risk',
+      summary:
+        'Cool temperatures and light wind are trapping traffic and heating particles close to street level (an inversion-like pattern).',
+      actionTip:
+        'Keep windows sealed during calm evenings, run HEPA or MERV-13 filtration in bedrooms, skip outdoor burning/idling, and shift outdoor routines to mid-afternoon breezes.',
+      drivers,
+    };
+  }
+
+  if ((isCool && isCalm) || moderateParticles) {
+    return {
+      level: 'moderate',
+      label: 'Moderate Haze / Dispersion Watch',
+      summary:
+        'Limited wind or moderate pollutant levels can cause street-level emissions to linger during morning and evening rush hours.',
+      actionTip:
+        'Batch errands to cut cold-start driving, ventilate only during breezy daytime windows, and use exhaust fans when cooking.',
+      drivers: drivers.length ? drivers : [`Current wind ${Math.round(windKmh)} km/h at ${Math.round(tempC)}°C`],
+    };
+  }
+
+  return {
+    level: 'low',
+    label: 'Favorable Atmospheric Dispersion',
+    summary:
+      'Active airflow and lower particle levels are helping urban emissions disperse well right now.',
+    actionTip:
+      'Good window to briefly refresh indoor air and lock in low-emission commuting or walking habits.',
+    drivers: [`Wind ${Math.round(windKmh)} km/h clearing local air`, `PM2.5 ${pm25.toFixed(1)} µg/m³`],
+  };
+}
+
+export interface ImpactCategoryItem {
+  category: string;
+  label: string;
+  count: number;
+  directImpactSummary: string;
+}
+
+export function calculateImpactBreakdown(logs: ReductionActionLog[]): ImpactCategoryItem[] {
+  const counts = new Map<string, number>();
+  for (const log of logs) {
+    counts.set(log.category, (counts.get(log.category) || 0) + 1);
+  }
+
+  const defs: { category: string; label: string; directImpactSummary: string }[] = [
+    {
+      category: 'mobility',
+      label: 'Low-Emission Mobility',
+      directImpactSummary: 'Cuts cold-start tailpipe exhaust & roadside NO₂ exposure.',
+    },
+    {
+      category: 'indoor_air',
+      label: 'Indoor Air Hacks',
+      directImpactSummary: 'Reduces household fine dust & keeps bedroom air cleaner.',
+    },
+    {
+      category: 'cooking',
+      label: 'Cleaner Cooking',
+      directImpactSummary: 'Prevents sudden indoor PM2.5 bursts during meal prep.',
+    },
+    {
+      category: 'energy',
+      label: 'Safe Home Energy',
+      directImpactSummary: 'Lowers off-peak grid waste without risking cold indoor air.',
+    },
+    {
+      category: 'community',
+      label: 'Community Clean Air',
+      directImpactSummary: 'Helps prevent neighborhood smoke plumes & school-gate idling.',
+    },
+  ];
+
+  return defs.map((d) => ({
+    ...d,
+    count: counts.get(d.category) || 0,
+  }));
+}
+
+

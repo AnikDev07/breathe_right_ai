@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aggregateHourlyToDailyHistory,
+  assessWinterSmogConditions,
   buildDetectedCityLocation,
   calculateActionStats,
+  calculateImpactBreakdown,
   computeHistoryTrend,
   generatePlanSuggestion,
   getAqiCategory,
@@ -252,4 +254,39 @@ test('generatePlanSuggestion handles expanded planner activity types accurately'
   );
   assert.ok(smoke.safetyNote?.includes('smoke-free'));
 });
+
+test('assessWinterSmogConditions detects high winter inversion trapping vs favorable dispersion', () => {
+  const delhi = createFallbackAirQuality(PRESET_CITIES[1], 'unit test');
+  delhi.current.tempC = 11;
+  delhi.current.windKmh = 4.5;
+  delhi.current.pm25 = 98;
+  delhi.current.usAqi = 175;
+  const highSmog = assessWinterSmogConditions(delhi);
+  assert.equal(highSmog.level, 'high');
+  assert.ok(highSmog.summary.includes('inversion'));
+  assert.ok(highSmog.drivers.length >= 2);
+
+  const sf = createFallbackAirQuality(PRESET_CITIES[7], 'unit test');
+  sf.current.tempC = 20;
+  sf.current.windKmh = 16;
+  sf.current.pm25 = 6.2;
+  sf.current.usAqi = 28;
+  sf.current.no2 = 12;
+  const clearAir = assessWinterSmogConditions(sf);
+  assert.equal(clearAir.level, 'low');
+});
+
+test('calculateImpactBreakdown aggregates logged actions across all 5 focus categories', () => {
+  const logs = [
+    { id: '1', actionId: 'a1', title: 'Transit', category: 'mobility', dateKey: '2026-11-28', createdAt: '' },
+    { id: '2', actionId: 'a2', title: 'Draft seal', category: 'indoor_air', dateKey: '2026-11-28', createdAt: '' },
+    { id: '3', actionId: 'a3', title: 'Induction', category: 'cooking', dateKey: '2026-11-27', createdAt: '' },
+  ];
+  const breakdown = calculateImpactBreakdown(logs);
+  assert.equal(breakdown.length, 5);
+  assert.equal(breakdown.find((b) => b.category === 'mobility')?.count, 1);
+  assert.equal(breakdown.find((b) => b.category === 'indoor_air')?.count, 1);
+  assert.equal(breakdown.find((b) => b.category === 'energy')?.count, 0);
+});
+
 
