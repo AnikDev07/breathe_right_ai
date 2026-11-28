@@ -1,0 +1,100 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private personalized air-quality profile for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 120 },
+        "ageRange": { "type": "string", "enum": ["child", "student", "adult", "older_adult"] },
+        "guardianMode": { "type": "boolean" },
+        "sensitivities": { "type": "array", "description": "Optional health sensitivity tags (max 6)" },
+        "homeLocation": { "type": "object", "description": "Primary home city and coordinates" },
+        "workLocation": { "type": "object", "description": "Optional work or school city and coordinates" },
+        "preferences": { "type": "object", "description": "Unit, language, notification, and reduced-motion preferences" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "ageRange", "guardianMode", "sensitivities", "homeLocation", "preferences", "createdAt", "updatedAt"]
+    },
+    "SavedCity": {
+      "title": "SavedCity",
+      "description": "A user-saved city for quick switching and comparison.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lat": { "type": "number" },
+        "lon": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "cityId", "name", "country", "lat", "lon", "createdAt"]
+    },
+    "PlanItem": {
+      "title": "PlanItem",
+      "description": "A planned daily trip or household activity with air-quality guidance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "activityType": {
+          "type": "string",
+          "enum": ["commute_college", "commute_work", "outdoor_exercise", "outdoor_play", "cooking", "barbecue", "heater_use", "ventilation"]
+        },
+        "travelMethod": {
+          "type": "string",
+          "enum": ["walk", "cycle", "bus_transit", "metro_train", "car", "none"]
+        },
+        "locationName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "lat": { "type": "number" },
+        "lon": { "type": "number" },
+        "scheduledTime": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "durationMinutes": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "reminderEnabled": { "type": "boolean" },
+        "suggestionStatus": { "type": "string", "enum": ["pending", "accepted", "dismissed"] },
+        "suggestionSummary": { "type": "string", "maxLength": 500 },
+        "suggestionRationale": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "title", "activityType", "travelMethod", "locationName", "lat", "lon", "scheduledTime", "durationMinutes", "completed", "reminderEnabled", "suggestionStatus", "suggestionSummary", "suggestionRationale", "createdAt", "updatedAt"]
+    },
+    "ReductionActionLog": {
+      "title": "ReductionActionLog",
+      "description": "A user-logged practical pollution-reduction action.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "actionId", "title", "category", "dateKey", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and preferences scoped strictly to the owning verified user."
+    },
+    "/users/{userId}/savedCities/{cityId}": {
+      "schema": { "$ref": "#/entities/SavedCity" },
+      "description": "Cities saved by the user for monitoring and side-by-side comparison."
+    },
+    "/users/{userId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/PlanItem" },
+      "description": "User's daily trips and household activities with air-quality suggestions."
+    },
+    "/users/{userId}/actionLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ReductionActionLog" },
+      "description": "User's logged emission-reduction actions for goals and streaks."
+    }
+  }
+}
