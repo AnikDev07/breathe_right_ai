@@ -3,6 +3,7 @@ import type {
   AirQualityData,
   AqiCategoryMeta,
   AqiScale,
+  CityLocation,
   DailyHistoryPoint,
   HourlyPoint,
   PlanSuggestion,
@@ -12,6 +13,35 @@ import type {
   TravelMethod,
   UserProfile,
 } from '../types/air';
+
+export function buildDetectedCityLocation(
+  lat: number,
+  lon: number,
+  placeName?: string,
+  country?: string
+): CityLocation {
+  const clampedLat = Math.max(-90, Math.min(90, Number(lat) || 0));
+  const clampedLon = Math.max(-180, Math.min(180, Number(lon) || 0));
+  const cleanName = (placeName || '').trim().slice(0, 80);
+  const cleanCountry = (country || '').trim().slice(0, 80) || 'Current GPS';
+  const fallbackName = `My Location (${clampedLat.toFixed(2)}, ${clampedLon.toFixed(2)})`;
+  const finalName = cleanName || fallbackName;
+  const latTag = clampedLat.toFixed(2).replace(/\./g, '_').replace(/-/g, 'm');
+  const lonTag = clampedLon.toFixed(2).replace(/\./g, '_').replace(/-/g, 'm');
+  const idSlug = finalName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+
+  return {
+    id: `loc-${idSlug || 'gps'}-${latTag}-${lonTag}`.slice(0, 120),
+    name: finalName,
+    country: cleanCountry,
+    lat: Number(clampedLat.toFixed(4)),
+    lon: Number(clampedLon.toFixed(4)),
+  };
+}
 
 export function getAqiCategory(aqiValue: number, scale: AqiScale = 'us'): AqiCategoryMeta {
   // Normalize EU AQI roughly onto US breakpoints if scale === 'eu'
@@ -451,6 +481,112 @@ export function generatePlanSuggestion(
       rationale:
         'Safe indoor warmth is essential for respiratory and cardiovascular health; lowering energy waste via draft-proofing, zoning, and warm layers avoids any cold-stress risk.',
       safetyNote: 'Health first: never turn heating down to unsafe indoor temperatures.',
+    };
+  }
+
+  if (input.activityType === 'school_dropoff') {
+    const activeTransit = input.travelMethod === 'walk' || input.travelMethod === 'cycle';
+    if (cat.key !== 'good' && activeTransit) {
+      return {
+        summary: 'Use side streets away from drop-off traffic or switch to an enclosed bus/car with cabin recirculation on, and switch off engines while waiting at the gate.',
+        rationale: `At ${input.scheduledTime}, ${input.locationName} is forecast at ${cat.label} (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}). School pickup lanes concentrate tailpipe PM2.5 and NO₂ at child breathing height.`,
+        recommendedTravelMethod: 'bus_transit',
+      };
+    }
+    return {
+      summary: 'Turn off the engine while parked outside school (no idling >30s), and use cabin air recirculation in dense pickup queues.',
+      rationale: `Forecast near ${input.scheduledTime} shows ${cat.label} conditions (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}); avoiding idling protects children along the sidewalk.`,
+    };
+  }
+
+  if (input.activityType === 'errands_shopping') {
+    if (input.travelMethod === 'car') {
+      return {
+        summary: cleanerTimeStr
+          ? `Combine stops into one round trip around ${cleanerTimeStr} or take shared transit to avoid cold-start exhaust.`
+          : 'Combine stops into one continuous trip, avoid drive-thru idling, or use bus/metro where convenient.',
+        rationale: `Combining errands cuts repeated cold-engine emissions; forecast around ${input.scheduledTime} is ${cat.label} (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}).`,
+        recommendedTravelMethod: cat.key === 'good' || cat.key === 'moderate' ? 'bus_transit' : undefined,
+        recommendedTime: cleanerTimeStr,
+      };
+    }
+    return {
+      summary:
+        cat.key === 'good' || cat.key === 'moderate'
+          ? `Good window for errands at ${input.scheduledTime}; carry a reusable bag and stick to quieter streets.`
+          : 'Keep outdoor errand stops brief, wear a well-fitted N95/KN95 if hazy, and cluster stops into a single trip.',
+      rationale: `Forecast around ${input.scheduledTime} shows ${cat.label} air (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}).`,
+    };
+  }
+
+  if (input.activityType === 'morning_walk') {
+    const elevated = cat.key !== 'good' && (isSensitive || cat.key !== 'moderate');
+    return {
+      summary: elevated
+        ? cleanerTimeStr
+          ? `Shorten the walk or shift to ${cleanerTimeStr} along tree-lined parks away from arterial roads.`
+          : 'Keep the walk brief on calmer residential streets, or substitute gentle indoor stretching today.'
+        : `Comfortable conditions for a calm walk around ${input.scheduledTime}; parks and side streets keep roadside dust lower.`,
+      rationale: `Forecast for ${input.locationName} near ${input.scheduledTime} is ${cat.label} (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}).`,
+      recommendedTime: elevated ? cleanerTimeStr : undefined,
+    };
+  }
+
+  if (input.activityType === 'cycling_ride') {
+    const elevated = cat.key !== 'good' && (isSensitive || cat.key !== 'moderate');
+    return {
+      summary: elevated
+        ? cleanerTimeStr
+          ? `Move cycling to ${cleanerTimeStr} on separated park trails, or swap to an indoor stationary ride.`
+          : 'Heavy traffic corridors raise particle intake during cycling; shift to indoor cycling or a well-fitted N95/KN95 on low-traffic paths.'
+        : `Good riding weather at ${input.scheduledTime}; choose low-traffic bike lanes set back from diesel bus routes.`,
+      rationale: `Cycling increases ventilation rate by 2–4×; at ${input.scheduledTime}, ${input.locationName} is forecast at ${cat.label} (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}).`,
+      recommendedTime: elevated ? cleanerTimeStr : undefined,
+    };
+  }
+
+  if (input.activityType === 'gardening_yard') {
+    const dustyOrElevated = airData.current.pm10 > 55 || cat.key !== 'good';
+    return {
+      summary: dustyOrElevated
+        ? 'Lightly mist dry soil before sweeping, skip leaf blowers or burning garden trimmings, and wear a dust/KN95 mask if stirring up soil.'
+        : 'Comfortable time for gardening; compost trimmings instead of burning leaves to keep local PM2.5 low.',
+      rationale: dustyOrElevated
+        ? `PM10 coarse dust (${airData.current.pm10.toFixed(0)} µg/m³) and ${cat.label} air increase airway irritation when soil and pollen become airborne.`
+        : 'Composting avoids sudden open-smoke spikes while outdoor air conditions are supportive.',
+    };
+  }
+
+  if (input.activityType === 'cleaning_vacuuming') {
+    const canVent = cat.key === 'good' || cat.key === 'moderate';
+    return {
+      summary: canVent
+        ? 'Use damp microfiber cloths and a HEPA vacuum instead of dry sweeping, skip aerosol sprays, and open windows briefly afterward.'
+        : 'Use damp mopping and a HEPA vacuum without harsh aerosol cleaners, and run a room air purifier instead of opening windows.',
+      rationale: canVent
+        ? `Dry sweeping resuspends settled PM2.5/PM10; since outdoor air is ${cat.label}, brief ventilation clears indoor dust and cleaning fumes.`
+        : `Because outdoor AQI is ~${Math.round(aqiAtTime)} (${cat.label}), wet cleaning plus indoor HEPA filtration captures dust without letting outdoor haze inside.`,
+    };
+  }
+
+  if (input.activityType === 'air_purifier') {
+    const elevated = cat.key !== 'good';
+    return {
+      summary: elevated
+        ? 'Close exterior windows and run a true-HEPA purifier on medium-high 30–60 minutes before sleeping or resting (skip ozone ionizer modes).'
+        : 'Run your HEPA purifier on a quiet low/auto setting if near busy roads, and keep windows cracked only during clean breezy hours.',
+      rationale: `At ${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)} (${cat.label}), enclosed filtration substantially lowers indoor fine particles when doors and windows stay shut.`,
+    };
+  }
+
+  if (input.activityType === 'wood_incense_smoke') {
+    const elevated = cat.key !== 'good';
+    return {
+      summary: elevated
+        ? 'Skip burning candles, incense, or wood indoors today—outdoor AQI is already elevated, so indoor smoke traps fine PM2.5. Use electric LED diffusers or warmers instead.'
+        : 'Limit incense or candle burning to brief periods with active cross-ventilation or an exhaust fan, or choose flameless LED alternatives.',
+      rationale: `Burning sticks, candles, or wood emits concentrated indoor PM2.5 and ultrafine soot; with outdoor air at ${cat.label} (${scale.toUpperCase()} AQI ~${Math.round(aqiAtTime)}), venting smoke safely is harder.`,
+      safetyNote: 'Smoke-sensitive households and children benefit most from keeping indoor air completely smoke-free.',
     };
   }
 

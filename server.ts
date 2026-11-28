@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createFallbackAirQuality, createFallbackAirQualityHistory, PRESET_CITIES } from './src/data/catalog.ts';
-import { aggregateHourlyToDailyHistory } from './src/utils/airQuality.ts';
+import { aggregateHourlyToDailyHistory, buildDetectedCityLocation } from './src/utils/airQuality.ts';
 import type { AirQualityData, AirQualityHistoryData, CityLocation, PlanItem, ReductionActionLog, UserProfile } from './src/types/air.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -16,6 +16,23 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const DB_PATH = path.resolve(__dirname, process.env.SQLITE_DB_PATH || './data/breathe-right.db');
+
+function formatAiErrorMessage(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: { message?: string }; message?: string };
+      const inner = parsed?.error?.message || parsed?.message;
+      if (typeof inner === 'string' && inner.trim()) {
+        return inner.trim();
+      }
+    } catch {
+      // fall through to raw message
+    }
+  }
+  return raw;
+}
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
@@ -324,6 +341,36 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // --- Reverse Geocoding for Current Browser Location ---
+  app.get('/api/cities/reverse', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      res.status(400).json({ error: 'Valid latitude and longitude coordinates are required.' });
+      return;
+    }
+
+    try {
+      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(String(lat))}&longitude=${encodeURIComponent(String(lon))}&localityLanguage=en`;
+      const raw = (await fetchJsonWithTimeout(url, 5000)) as {
+        city?: string;
+        locality?: string;
+        principalSubdivision?: string;
+        countryName?: string;
+      };
+      const primary = raw.city || raw.locality || raw.principalSubdivision || '';
+      const placeName =
+        primary && raw.principalSubdivision && raw.principalSubdivision !== primary && !primary.includes(raw.principalSubdivision)
+          ? `${primary}, ${raw.principalSubdivision}`
+          : primary;
+      const location = buildDetectedCityLocation(lat, lon, placeName, raw.countryName);
+      res.json({ location, source: 'Browser GPS + Reverse Geocoding' });
+    } catch {
+      const location = buildDetectedCityLocation(lat, lon);
+      res.json({ location, source: 'Browser GPS Coordinates' });
+    }
+  });
+
   // --- Server-Side Gemini AI Personalized Briefing ---
   app.post('/api/ai/advice', async (req, res) => {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -404,8 +451,108 @@ async function startServer(): Promise<void> {
       const parsed = JSON.parse((response.text ?? '{}').trim());
       res.json({ advice: parsed, model: 'gemini-4-hydrogen' });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to generate AI briefing';
+      const msg = formatAiErrorMessage(err, 'Failed to generate AI briefing');
       res.status(502).json({ error: `Gemini AI briefing error: ${msg}` });
+    }
+  });
+
+  // --- Topic-Scoped Server-Side Gemini AI Q&A ---
+  app.post('/api/ai/ask', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Ask BreatheRight.ai is unavailable because GEMINI_API_KEY is not configured on the server.',
+      });
+      return;
+    }
+
+    const { question, airData, profile, plans } = req.body as {
+      question?: string;
+      airData?: AirQualityData;
+      profile?: UserProfile;
+      plans?: PlanItem[];
+    };
+
+    const cleanQuestion = typeof question === 'string' ? question.trim() : '';
+    if (cleanQuestion.length < 2 || cleanQuestion.length > 500) {
+      res.status(400).json({ error: 'Please enter a question between 2 and 500 characters.' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const contextPayload = {
+        city: airData?.location?.name || profile?.homeLocation?.name || 'Selected location',
+        country: airData?.location?.country || '',
+        isSampleData: airData?.isDemoFallback ?? false,
+        current: airData?.current || null,
+        nextHours: (airData?.hourly || []).slice(0, 8).map((h) => ({
+          time: h.time,
+          usAqi: h.usAqi,
+          pm25: h.pm25,
+          ozone: h.ozone,
+          tempC: h.tempC,
+          windKmh: h.windKmh,
+        })),
+        ageRange: profile?.ageRange || 'adult',
+        guardianMode: profile?.guardianMode ?? false,
+        sensitivities: profile?.sensitivities || [],
+        language: profile?.preferences?.language || 'en',
+        plannedActivities: (plans || []).slice(0, 6).map((p) => ({
+          title: p.title,
+          activityType: p.activityType,
+          travelMethod: p.travelMethod,
+          scheduledTime: p.scheduledTime,
+        })),
+      };
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `User question: ${JSON.stringify(cleanQuestion)}\n\nLive & profile context JSON:\n${JSON.stringify(contextPayload)}`,
+        config: {
+          systemInstruction:
+            'You are the domain-locked AI assistant inside BreatheRight.ai. STRICT TOPIC GUARD: You may ONLY answer questions directly related to air quality (AQI, PM2.5, PM10, ozone, NO2, SO2, CO, smoke, dust, pollen), weather dispersion, respiratory/health precautions, masks/purifiers/ventilation/cooking/heating indoor air, planning daily trips or activities around pollution, or practical emissions-reduction habits. If the user asks about anything unrelated (e.g., coding, math homework, politics, entertainment, finance, general recipes unrelated to cooking smoke, etc.), you MUST set onTopic=false, set practicalSteps=[], politely decline in 1-2 sentences stating you only assist with air quality, respiratory protection, and air-safe daily planning, and provide 3 relevant suggestedFollowUps. For onTopic=true questions: (1) Only cite numbers present in the supplied JSON; never invent AQI values. (2) Tailor guidance to ageRange, guardianMode, and sensitivities without using gender as a proxy. (3) Keep health guidance calm and non-diagnostic; advise seeing a clinician for serious symptoms. (4) Never advise unsafe cold indoor temperatures.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              onTopic: {
+                type: Type.BOOLEAN,
+                description: 'True only if the question relates to air quality, respiratory protection, indoor/outdoor pollution, or air-safe daily planning.',
+              },
+              answer: {
+                type: Type.STRING,
+                description: 'Concise, calm response (2-4 sentences) or polite off-topic refusal.',
+              },
+              practicalSteps: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Up to 3 concrete, actionable steps if onTopic is true; empty array if false.',
+              },
+              suggestedFollowUps: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '2-3 relevant air-quality or planner follow-up questions.',
+              },
+            },
+            required: ['onTopic', 'answer', 'practicalSteps', 'suggestedFollowUps'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json({ result: parsed, model: 'gemini-4-hydrogen' });
+    } catch (err) {
+      const msg = formatAiErrorMessage(err, 'Failed to answer question');
+      res.status(502).json({ error: `Ask BreatheRight.ai error: ${msg}` });
     }
   });
 

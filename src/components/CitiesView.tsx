@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Bookmark, BookmarkCheck, Info, List, Map as MapIcon, Search } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Info, List, LocateFixed, Map as MapIcon, Search } from 'lucide-react';
 import { AqiBadge } from './AqiBadge';
 import { PRESET_CITIES } from '../data/catalog';
-import { fetchAirQuality, searchCities } from '../lib/apiClient';
+import { fetchAirQuality, fetchCurrentBrowserLocation, searchCities } from '../lib/apiClient';
 import { formatTemperature, getAqiCategory, getDisplayAqi } from '../utils/airQuality';
 import type { AirQualityData, CityLocation, UserProfile } from '../types/air';
 
@@ -25,6 +25,8 @@ export function CitiesView({
   const [searchResults, setSearchResults] = useState<CityLocation[]>(PRESET_CITIES.slice(0, 6));
   const [searchSource, setSearchSource] = useState('Featured cities');
   const [searching, setSearching] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [cityReadings, setCityReadings] = useState<Record<string, AirQualityData>>({});
   const [compareIds, setCompareIds] = useState<string[]>(() => {
@@ -73,12 +75,35 @@ export function CitiesView({
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     setSearching(true);
+    setGeoError(null);
     try {
       const res = await searchCities(queryText);
       setSearchResults(res.results);
       setSearchSource(res.source);
     } finally {
       setSearching(false);
+    }
+  };
+
+  const handleUseMyLocation = async () => {
+    setLocating(true);
+    setGeoError(null);
+    try {
+      const { location, source } = await fetchCurrentBrowserLocation();
+      setQueryText(location.name);
+      setSearchSource(source);
+      setSearchResults((prev) => [location, ...prev.filter((c) => c.id !== location.id)]);
+      setCompareIds((prev) =>
+        prev.includes(location.id)
+          ? prev
+          : [location.id, ...prev.slice(0, 2)]
+      );
+    } catch (err) {
+      setGeoError(
+        err instanceof Error ? err.message : 'Unable to detect your current location.'
+      );
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -162,7 +187,22 @@ export function CitiesView({
           >
             {searching ? 'Searching...' : 'Search'}
           </button>
+          <button
+            type="button"
+            onClick={handleUseMyLocation}
+            disabled={locating}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors min-h-[42px] whitespace-nowrap disabled:opacity-60"
+          >
+            <LocateFixed className={`w-4 h-4 ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
+            <span>{locating ? 'Locating...' : 'Use My Location'}</span>
+          </button>
         </form>
+
+        {geoError && (
+          <div role="alert" className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
+            {geoError}
+          </div>
+        )}
 
         <div className="flex items-start gap-2 text-xs text-slate-600 bg-[#f6f9f8] border border-slate-200 rounded-lg p-3">
           <Info className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" aria-hidden="true" />

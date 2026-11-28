@@ -4,6 +4,7 @@ import {
   Compass,
   Droplets,
   Info,
+  LocateFixed,
   MapPin,
   RefreshCw,
   Sparkles,
@@ -11,6 +12,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { AirAiAssistantCard } from './AirAiAssistantCard';
 import { AqiBadge } from './AqiBadge';
 import { HistoricalTrendChart } from './HistoricalTrendChart';
 import { HourlyTrendChart } from './HourlyTrendChart';
@@ -18,6 +20,7 @@ import { AGE_RANGE_META, PRESET_CITIES } from '../data/catalog';
 import {
   fetchAiAdvice,
   fetchAirQualityHistory,
+  fetchCurrentBrowserLocation,
   type GeminiAdvicePayload,
 } from '../lib/apiClient';
 import {
@@ -69,6 +72,8 @@ export function DashboardView({
   const [historyData, setHistoryData] = useState<AirQualityHistoryData | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async (city: CityLocation) => {
     setLoadingHistory(true);
@@ -92,9 +97,25 @@ export function DashboardView({
     void loadHistory(selectedCity);
   }, [selectedCity.id, loadHistory]);
 
+  const handleUseCurrentLocation = async () => {
+    setLocating(true);
+    setGeoError(null);
+    try {
+      const { location } = await fetchCurrentBrowserLocation();
+      onSelectCity(location);
+    } catch (err) {
+      setGeoError(
+        err instanceof Error ? err.message : 'Could not fetch your current location.'
+      );
+    } finally {
+      setLocating(false);
+    }
+  };
+
   const quickLocations: CityLocation[] = [];
   const seenIds = new Set<string>();
   for (const loc of [
+    selectedCity,
     profile.homeLocation,
     ...(profile.workLocation ? [profile.workLocation] : []),
     ...savedCities,
@@ -203,7 +224,17 @@ export function DashboardView({
           })}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleUseCurrentLocation}
+            disabled={locating}
+            title="Fetch air quality for my current location"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg whitespace-nowrap min-h-[36px] disabled:opacity-60"
+          >
+            <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
+            <span>{locating ? 'Locating...' : 'Use My Location'}</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('cities')}
@@ -226,6 +257,22 @@ export function DashboardView({
           </button>
         </div>
       </section>
+
+      {geoError && (
+        <div
+          role="alert"
+          className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-950 flex items-center justify-between gap-3"
+        >
+          <span>{geoError}</span>
+          <button
+            type="button"
+            onClick={() => setGeoError(null)}
+            className="font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Sample / Demo Data Transparency Banner (only shown if fallback triggered) */}
       {airData.isDemoFallback && (
@@ -472,6 +519,9 @@ export function DashboardView({
         reducedMotion={reducedMotion}
         onRetry={() => void loadHistory(selectedCity)}
       />
+
+      {/* Topic-Scoped Ask BreatheRight.ai Q&A */}
+      <AirAiAssistantCard airData={airData} profile={profile} plans={plans} />
     </div>
   );
 }

@@ -120,10 +120,18 @@ export interface AqiCategoryMeta {
 export type ActivityType =
   | 'commute_college'
   | 'commute_work'
+  | 'school_dropoff'
+  | 'errands_shopping'
   | 'outdoor_exercise'
   | 'outdoor_play'
+  | 'morning_walk'
+  | 'cycling_ride'
+  | 'gardening_yard'
   | 'cooking'
   | 'barbecue'
+  | 'cleaning_vacuuming'
+  | 'air_purifier'
+  | 'wood_incense_smoke'
   | 'heater_use'
   | 'ventilation';
 

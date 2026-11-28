@@ -8,10 +8,12 @@ import {
   ListChecks,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { AqiBadge } from './AqiBadge';
+import { askAirAi, type AskAiResult } from '../lib/apiClient';
 import { generatePlanSuggestion, getDisplayAqi } from '../utils/airQuality';
 import type {
   ActivityType,
@@ -34,13 +36,70 @@ interface PlannerViewProps {
 const ACTIVITY_LABELS: Record<ActivityType, string> = {
   commute_college: 'Commute to college',
   commute_work: 'Commute to work',
+  school_dropoff: 'School drop-off / pickup',
+  errands_shopping: 'Groceries & errands',
   outdoor_exercise: 'Outdoor exercise / run',
   outdoor_play: 'Children’s outdoor play',
+  morning_walk: 'Casual / dog walk',
+  cycling_ride: 'Cycling / bike ride',
+  gardening_yard: 'Gardening / yard work',
   cooking: 'Home cooking',
   barbecue: 'Barbecue / grilling',
+  cleaning_vacuuming: 'House cleaning / vacuuming',
+  air_purifier: 'Indoor air purifier run',
+  wood_incense_smoke: 'Candles, incense, or fireplace',
   heater_use: 'Indoor heater use',
   ventilation: 'Home ventilation (windows)',
 };
+
+const ACTIVITY_GROUPS: { label: string; items: ActivityType[] }[] = [
+  {
+    label: 'Commuting & Errands',
+    items: ['commute_college', 'commute_work', 'school_dropoff', 'errands_shopping'],
+  },
+  {
+    label: 'Outdoors & Recreation',
+    items: ['outdoor_exercise', 'outdoor_play', 'morning_walk', 'cycling_ride', 'gardening_yard'],
+  },
+  {
+    label: 'Home, Cooking & Indoor Air',
+    items: [
+      'cooking',
+      'barbecue',
+      'cleaning_vacuuming',
+      'air_purifier',
+      'wood_incense_smoke',
+      'heater_use',
+      'ventilation',
+    ],
+  },
+];
+
+const HOME_ONLY_ACTIVITIES = new Set<ActivityType>([
+  'cooking',
+  'barbecue',
+  'cleaning_vacuuming',
+  'air_purifier',
+  'wood_incense_smoke',
+  'heater_use',
+  'ventilation',
+  'gardening_yard',
+]);
+
+const QUICK_ACTIVITY_PRESETS: {
+  label: string;
+  activityType: ActivityType;
+  travelMethod: TravelMethod;
+  scheduledTime: string;
+  durationMinutes: number;
+}[] = [
+  { label: 'School Run', activityType: 'school_dropoff', travelMethod: 'car', scheduledTime: '08:00', durationMinutes: 25 },
+  { label: 'Dog Walk', activityType: 'morning_walk', travelMethod: 'walk', scheduledTime: '07:15', durationMinutes: 30 },
+  { label: 'Bike Ride', activityType: 'cycling_ride', travelMethod: 'cycle', scheduledTime: '17:30', durationMinutes: 45 },
+  { label: 'HEPA Purifier', activityType: 'air_purifier', travelMethod: 'none', scheduledTime: '21:30', durationMinutes: 120 },
+  { label: 'House Cleaning', activityType: 'cleaning_vacuuming', travelMethod: 'none', scheduledTime: '10:30', durationMinutes: 45 },
+  { label: 'Gardening', activityType: 'gardening_yard', travelMethod: 'none', scheduledTime: '09:00', durationMinutes: 50 },
+];
 
 const TRAVEL_LABELS: Record<TravelMethod, string> = {
   walk: 'Walk',
@@ -69,6 +128,9 @@ export function PlannerView({
   const [reminderEnabled, setReminderEnabled] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [aiReview, setAiReview] = useState<AskAiResult | null>(null);
+  const [aiReviewLoading, setAiReviewLoading] = useState(false);
+  const [aiReviewError, setAiReviewError] = useState<string | null>(null);
 
   const sortedPlans = [...plans].sort((a, b) =>
     a.scheduledTime.localeCompare(b.scheduledTime)
@@ -235,6 +297,28 @@ export function PlannerView({
     }
   };
 
+  const handleAiScheduleReview = async () => {
+    setAiReviewLoading(true);
+    setAiReviewError(null);
+    try {
+      const prompt =
+        plans.length > 0
+          ? `Review my planned activities for today in ${selectedCity.name} and suggest the best timing, travel mode, or indoor air adjustments based on current AQI and hourly forecast.`
+          : `Suggest 3 air-safe ways to schedule commuting, outdoor time, and indoor air care today in ${selectedCity.name} given the current AQI.`;
+      const res = await askAirAi({
+        question: prompt,
+        airData,
+        profile,
+        plans,
+      });
+      setAiReview(res.result);
+    } catch (err) {
+      setAiReviewError(err instanceof Error ? err.message : 'Unable to run AI schedule review.');
+    } finally {
+      setAiReviewLoading(false);
+    }
+  };
+
   const scale = profile.preferences.aqiScale;
   const completedCount = plans.filter((p) => p.completed).length;
 
@@ -244,7 +328,7 @@ export function PlannerView({
         <div className="space-y-1 max-w-2xl">
           <h1 className="font-display text-2xl font-bold text-slate-900">Daily Air-Safe Planner</h1>
           <p className="text-sm text-slate-600">
-            Schedule commutes, outdoor play, exercise, cooking, barbecues, or heating and receive grounded suggestions based on {selectedCity.name} conditions.
+            Schedule commutes, school runs, walks, cycling, cleaning, cooking, purifiers, or heating and get grounded air-quality advice for {selectedCity.name}.
           </p>
         </div>
 
@@ -299,6 +383,34 @@ export function PlannerView({
             </div>
           )}
 
+          {!editingId && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold text-slate-500">Quick-fill common activities:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_ACTIVITY_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setActivityType(preset.activityType);
+                      setTravelMethod(preset.travelMethod);
+                      setScheduledTime(preset.scheduledTime);
+                      setDurationMinutes(preset.durationMinutes);
+                      setTitle('');
+                    }}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
+                      activityType === preset.activityType
+                        ? 'bg-teal-50 border-teal-600 text-teal-900 font-semibold'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <form onSubmit={handleCreateOrUpdate} className="space-y-4">
             <div>
               <label htmlFor="plan-activity" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -310,18 +422,24 @@ export function PlannerView({
                 onChange={(e) => {
                   const val = e.target.value as ActivityType;
                   setActivityType(val);
-                  if (val === 'cooking' || val === 'barbecue' || val === 'heater_use' || val === 'ventilation') {
+                  if (HOME_ONLY_ACTIVITIES.has(val)) {
                     setTravelMethod('none');
+                  } else if (val === 'cycling_ride') {
+                    setTravelMethod('cycle');
                   } else if (travelMethod === 'none') {
                     setTravelMethod('walk');
                   }
                 }}
                 className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
               >
-                {(Object.keys(ACTIVITY_LABELS) as ActivityType[]).map((k) => (
-                  <option key={k} value={k}>
-                    {ACTIVITY_LABELS[k]}
-                  </option>
+                {ACTIVITY_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.items.map((k) => (
+                      <option key={k} value={k}>
+                        {ACTIVITY_LABELS[k]}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
@@ -430,27 +548,70 @@ export function PlannerView({
 
         {/* Timeline / Checklist List */}
         <section className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900">
               {viewMode === 'timeline' ? 'Your Daily Timeline' : 'Daily Action Checklist'}
             </h2>
-            {plans.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleRecalculateAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap min-h-[36px]"
+                onClick={handleAiScheduleReview}
+                disabled={aiReviewLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg whitespace-nowrap min-h-[36px] disabled:opacity-60"
               >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Revise for Current Conditions</span>
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{aiReviewLoading ? 'Checking...' : 'AI Day Check'}</span>
               </button>
-            )}
+              {plans.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRecalculateAll}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap min-h-[36px]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Revise for Current Conditions</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {aiReviewError && (
+            <div role="alert" className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
+              {aiReviewError}
+            </div>
+          )}
+
+          {aiReview && (
+            <div className="bg-[#f6f9f8] border border-teal-200 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-teal-800 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>AI Air-Safe Schedule Review</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAiReview(null)}
+                  className="text-slate-500 hover:text-slate-800 underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <p className="text-sm text-slate-800 leading-relaxed">{aiReview.answer}</p>
+              {aiReview.practicalSteps.length > 0 && (
+                <ul className="space-y-1 text-xs text-slate-700 list-disc pl-5">
+                  {aiReview.practicalSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {sortedPlans.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
               <p className="text-sm font-semibold text-slate-900">No trips or activities planned yet</p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Add a college or work commute, outdoor exercise, cooking, barbecue, or heater session to receive tailored air-quality suggestions.
+                Add a commute, school run, walk, bike ride, house cleaning, cooking, purifier session, or heating block to receive tailored air-quality suggestions.
               </p>
             </div>
           ) : (

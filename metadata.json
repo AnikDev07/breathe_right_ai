@@ -1,6 +1,8 @@
 {
   "name": "Breathe Right dot AI",
   "description": "Personalized air-quality intelligence, daily trip and activity planning, age-appropriate respiratory health guidance, city comparisons, and practical pollution-reduction actions.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

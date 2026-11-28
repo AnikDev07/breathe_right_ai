@@ -43,7 +43,24 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "activityType": {
           "type": "string",
-          "enum": ["commute_college", "commute_work", "outdoor_exercise", "outdoor_play", "cooking", "barbecue", "heater_use", "ventilation"]
+          "enum": [
+            "commute_college",
+            "commute_work",
+            "school_dropoff",
+            "errands_shopping",
+            "outdoor_exercise",
+            "outdoor_play",
+            "morning_walk",
+            "cycling_ride",
+            "gardening_yard",
+            "cooking",
+            "barbecue",
+            "cleaning_vacuuming",
+            "air_purifier",
+            "wood_incense_smoke",
+            "heater_use",
+            "ventilation"
+          ]
         },
         "travelMethod": {
           "type": "string",

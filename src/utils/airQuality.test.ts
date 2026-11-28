@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aggregateHourlyToDailyHistory,
+  buildDetectedCityLocation,
   calculateActionStats,
   computeHistoryTrend,
   generatePlanSuggestion,
@@ -179,5 +180,76 @@ test('computeHistoryTrend identifies improving, declining, and steady 7-day tren
   const steadyDays = improvingDays.map((d) => ({ ...d, avgUsAqi: 100 }));
   const std = computeHistoryTrend(steadyDays, 'us');
   assert.equal(std.direction, 'steady');
+});
+
+test('buildDetectedCityLocation builds Firestore-safe IDs and clamps coordinates', () => {
+  const loc = buildDetectedCityLocation(22.57264, 88.36389, 'Salt Lake, Kolkata', 'India');
+  assert.match(loc.id, /^[a-zA-Z0-9_-]+$/);
+  assert.equal(loc.name, 'Salt Lake, Kolkata');
+  assert.equal(loc.country, 'India');
+  assert.equal(loc.lat, 22.5726);
+  assert.equal(loc.lon, 88.3639);
+
+  const clamped = buildDetectedCityLocation(-120, 210);
+  assert.equal(clamped.lat, -90);
+  assert.equal(clamped.lon, 180);
+  assert.ok(clamped.name.includes('-90.00'));
+});
+
+test('generatePlanSuggestion handles expanded planner activity types accurately', () => {
+  const kolkata = createFallbackAirQuality(PRESET_CITIES[0], 'unit test');
+  const profile = createDemoProfile();
+
+  const schoolRun = generatePlanSuggestion(
+    {
+      activityType: 'school_dropoff',
+      travelMethod: 'walk',
+      scheduledTime: '08:00',
+      durationMinutes: 25,
+      locationName: 'Kolkata',
+    },
+    kolkata,
+    profile
+  );
+  assert.equal(schoolRun.recommendedTravelMethod, 'bus_transit');
+
+  const cycling = generatePlanSuggestion(
+    {
+      activityType: 'cycling_ride',
+      travelMethod: 'cycle',
+      scheduledTime: '18:00',
+      durationMinutes: 45,
+      locationName: 'Kolkata',
+    },
+    kolkata,
+    profile
+  );
+  assert.ok(cycling.rationale.includes('Cycling increases ventilation'));
+
+  const purifier = generatePlanSuggestion(
+    {
+      activityType: 'air_purifier',
+      travelMethod: 'none',
+      scheduledTime: '22:00',
+      durationMinutes: 120,
+      locationName: 'Kolkata',
+    },
+    kolkata,
+    profile
+  );
+  assert.ok(purifier.summary.toLowerCase().includes('hepa'));
+
+  const smoke = generatePlanSuggestion(
+    {
+      activityType: 'wood_incense_smoke',
+      travelMethod: 'none',
+      scheduledTime: '19:30',
+      durationMinutes: 30,
+      locationName: 'Kolkata',
+    },
+    kolkata,
+    profile
+  );
+  assert.ok(smoke.safetyNote?.includes('smoke-free'));
 });
 

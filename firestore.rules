@@ -106,7 +106,12 @@ service cloud.firestore {
         && data.uid == userId
         && data.uid == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
-        && data.activityType in ['commute_college', 'commute_work', 'outdoor_exercise', 'outdoor_play', 'cooking', 'barbecue', 'heater_use', 'ventilation']
+        && data.activityType in [
+          'commute_college', 'commute_work', 'school_dropoff', 'errands_shopping',
+          'outdoor_exercise', 'outdoor_play', 'morning_walk', 'cycling_ride',
+          'gardening_yard', 'cooking', 'barbecue', 'cleaning_vacuuming',
+          'air_purifier', 'wood_incense_smoke', 'heater_use', 'ventilation'
+        ]
         && data.travelMethod in ['walk', 'cycle', 'bus_transit', 'metro_train', 'car', 'none']
         && data.locationName is string && data.locationName.size() >= 1 && data.locationName.size() <= 100
         && data.lat is number && data.lat >= -90 && data.lat <= 90
